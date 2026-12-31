@@ -160,6 +160,12 @@ def explicar_sintaxis(e, codigo):
             f"Python no sabe qué hacer con {signo}.",
             "Suele colarse al copiar y pegar. Bórralo y escríbelo de nuevo.",
         )
+    if re.match(r"\s*[^\W\d]\w*\s*:\s*=", linea):
+        return (
+            "Sobran los dos puntos",
+            "Para guardar algo se usa solo el signo =, sin : antes.",
+            "Borra los dos puntos de esa línea.",
+        )
     if "expected ':'" in m:
         return (
             "Faltan los dos puntos",
@@ -264,6 +270,13 @@ def explicar_nombre(e, codigo, conocidos):
     if not nombre:
         m = re.search(r"'(.+?)'", str(e))
         nombre = m.group(1) if m else "ese nombre"
+    cambiada = con_dos_puntos(codigo, nombre)
+    if cambiada:
+        return (
+            f"{nombre} no tiene nada guardado",
+            f"En la línea {cambiada} usaste : después de {nombre}. Los dos puntos no guardan nada, por eso aquí Python no lo encuentra.",
+            f"En la línea {cambiada}, cambia : por =.",
+        )
     todos = set(conocidos) | CONOCIDOS
     if isinstance(e, UnboundLocalError):
         return (
@@ -804,6 +817,13 @@ def arreglo(codigo, numero, nueva):
 def intentos(linea, mensaje):
     """Cambios pequeños que suelen resolver un error de escritura."""
     base, cola = linea.rstrip(), []
+    junto = re.match(r"(\s*[^\W\d]\w*)\s*:\s*=\s*(.+)$", base)
+    if junto:
+        cola.append(f"{junto.group(1)} = {junto.group(2)}")
+    if "invalid character" in mensaje:
+        rectas = re.sub("[“”„«»]", '"', re.sub("[‘’]", "'", base))
+        if rectas != base:
+            cola.append(rectas)
     if "unterminated" in mensaje and "triple" not in mensaje:
         for c in ('"', "'"):
             if base.count(c) % 2:
@@ -888,6 +908,52 @@ def es_numero(n):
     return isinstance(n, ast.Constant) and type(n.value) in (int, float)
 
 
+def parece_tipo(n, clases):
+    """Si lo que va después de los dos puntos es de verdad el tipo de una variable."""
+    if isinstance(n, ast.Name):
+        return n.id in clases or isinstance(getattr(builtins, n.id, None), type)
+    if isinstance(n, ast.Constant):
+        return n.value is None or (isinstance(n.value, str) and (n.value in clases or isinstance(getattr(builtins, n.value, None), type)))
+    if isinstance(n, ast.Subscript):
+        return parece_tipo(n.value, clases)
+    if isinstance(n, ast.Attribute):
+        return parece_tipo(n.value, clases)
+    if isinstance(n, ast.BinOp) and isinstance(n.op, ast.BitOr):
+        return parece_tipo(n.left, clases) and parece_tipo(n.right, clases)
+    return False
+
+
+def mal_guardadas(arbol):
+    """Líneas como nombre: input( ), donde : quedó en el lugar de =."""
+    clases = {n.name for n in ast.walk(arbol) if isinstance(n, ast.ClassDef)}
+    for n in ast.walk(arbol):
+        if isinstance(n, (ast.Import, ast.ImportFrom)):
+            clases.update((a.asname or a.name).split(".")[0] for a in n.names)
+        elif isinstance(n, ast.TypeAlias):
+            clases.add(n.name.id)
+    return sorted((n for n in ast.walk(arbol) if isinstance(n, ast.AnnAssign) and n.value is None and isinstance(n.target, ast.Name) and not parece_tipo(n.annotation, clases)), key=lambda n: n.lineno)
+
+
+def con_dos_puntos(codigo, nombre):
+    try:
+        arbol = ast.parse(codigo)
+    except (SyntaxError, ValueError, MemoryError, RecursionError):
+        return None
+    return next((n.lineno for n in mal_guardadas(arbol) if n.target.id == nombre), None)
+
+
+def mirar_dos_puntos(arbol, codigo):
+    notas = []
+    for n in mal_guardadas(arbol):
+        linea = linea_de(codigo, n.lineno).encode()
+        cambio = None
+        if n.annotation.lineno == n.lineno:
+            nueva = linea[:n.target.end_col_offset].decode() + " = " + linea[n.annotation.col_offset:].decode()
+            cambio = arreglo(codigo, n.lineno, nueva)
+        notas.append(nota("mal", n.lineno, "Aquí va = en lugar de dos puntos", f"Los dos puntos no guardan nada: {n.target.id} se queda sin valor y el programa falla más abajo.", f"Cambia : por = después de {n.target.id}.", cambio))
+    return notas
+
+
 def mirar_nombres(arbol, codigo):
     notas, puestos, primera = [], set(), {}
     for n in ast.walk(arbol):
@@ -912,9 +978,9 @@ def mirar_nombres(arbol, codigo):
     ya = set()
     leidos = sorted((n for n in ast.walk(arbol) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)), key=lambda n: (n.lineno, n.col_offset))
     for n in leidos:
-        if n.id in conocidos or n.id in ya:
+        if n.id in conocidos or (n.id, n.lineno) in ya:
             continue
-        ya.add(n.id)
+        ya.add((n.id, n.lineno))
         falso = NameError(f"name '{n.id}' is not defined")
         falso.name = n.id
         titulo, que, revisa = explicar_nombre(falso, codigo, puestos)
@@ -930,7 +996,6 @@ def mirar_nombres(arbol, codigo):
         for n in leidos:
             if n.id in primera and n.lineno < primera[n.id] and n.id not in CONOCIDOS:
                 notas.append(nota("mal", n.lineno, f"{n.id} se usa antes de guardarla", f"Python lee de arriba hacia abajo y {n.id} recibe su valor hasta la línea {primera[n.id]}.", "Mueve esa línea más arriba."))
-                break
     return notas, puestos
 
 
@@ -1026,25 +1091,76 @@ def mirar_ejercicio(arbol, codigo, ej):
     return None
 
 
+def solo_falta_coma(antes, despues):
+    junta = lambda t: "".join(t.split())
+    antes, despues = junta(antes), junta(despues)
+    return len(despues) == len(antes) + 1 and any(despues[i] == "," and despues[:i] + despues[i + 1:] == antes for i in range(len(despues)))
+
+
+def leer_todo(codigo):
+    """Sigue leyendo después de cada error de escritura para encontrarlos todos.
+
+    Devuelve las notas, el programa como quedaría y si se pudo leer completo.
+    """
+    notas, actual, n = [], codigo, 0
+    while len(notas) < 12:
+        e = error_de_sintaxis(actual)
+        if e is None:
+            return notas, actual, True
+        if notas and (e.lineno or 0) <= n:
+            break
+        n = e.lineno or 0
+        titulo, que, revisa = explicar_sintaxis(e, actual)
+        cambio = arreglar_sintaxis(actual, e)
+        if cambio and solo_falta_coma(linea_de(actual, n), cambio["linea"]):
+            titulo, que, revisa = "Falta una coma", "Entre cada cosa que pones dentro de los paréntesis va una coma.", ""
+        x = nota("mal", e.lineno, titulo, que, revisa, cambio)
+        x["escritura"] = True
+        notas.append(x)
+        if cambio:
+            actual = cambio["codigo"]
+            continue
+        # Sin arreglo claro, esa línea se aparta para poder leer las de abajo.
+        linea = linea_de(actual, n)
+        if not n or linea.rstrip().endswith((":", "(", "[", "{", ",", "\\")) or re.match(r"\s*(if|elif|else|for|while|def|class|try|except|finally|with|match|case)\b", linea) or "was never closed" in (e.msg or "") or "indent" in (e.msg or "") or "triple" in (e.msg or ""):
+            break
+        guarda = re.match(r"(\s*)([^\W\d]\w*)\s*[=:]", linea)
+        sangria = re.match(r"\s*", linea).group(0)
+        actual = cambiar_linea(actual, n, f"{guarda.group(1)}{guarda.group(2)} = None" if guarda and guarda.group(2) not in PALABRAS else sangria + "pass")
+    return notas, actual, False
+
+
+def en_orden(notas, codigo):
+    """Una nota por línea, de arriba hacia abajo, con el arreglo hecho sobre el programa original."""
+    por_linea = {}
+    for x in notas:
+        por_linea.setdefault(x["linea"], x)
+    lista = sorted(por_linea.values(), key=lambda x: x["linea"] or 0)
+    for x in lista:
+        if x["arreglo"]:
+            nueva = linea_de(x["arreglo"]["codigo"], x["linea"])
+            x["arreglo"] = arreglo(codigo, x["linea"], nueva)
+    lista[0]["otras"] = [{"linea": x["linea"], "titulo": x["titulo"]} for x in lista[1:]]
+    return lista[0]
+
+
 def mirar(codigo, ejercicio_json="null"):
-    """Revisa el programa sin correrlo. Devuelve una sola observación, la más importante."""
+    """Revisa el programa sin correrlo. Devuelve la primera observación y, en otras, las demás líneas con error."""
     ej = json.loads(ejercicio_json)
     if not codigo.strip():
         return "null"
-    e = error_de_sintaxis(codigo)
-    if e is not None:
-        titulo, que, revisa = explicar_sintaxis(e, codigo)
-        x = nota("mal", e.lineno, titulo, que, revisa, arreglar_sintaxis(codigo, e))
-        x["escritura"] = True
-        return json.dumps(x)
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        arbol = ast.parse(codigo)
-    malas, puestos = mirar_nombres(arbol, codigo)
-    detalles = mirar_detalles(arbol, codigo, puestos, ej)
-    malas = sorted(malas + [x for x in detalles if x["tono"] == "mal"], key=lambda x: x["linea"])
+    malas, legible, completo = leer_todo(codigo)
+    detalles = []
+    if completo:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            arbol = ast.parse(legible)
+        malas += mirar_dos_puntos(arbol, legible)
+        nombres, puestos = mirar_nombres(arbol, legible)
+        detalles = mirar_detalles(arbol, legible, puestos, ej)
+        malas += nombres + [x for x in detalles if x["tono"] == "mal"]
     if malas:
-        return json.dumps(malas[0])
+        return json.dumps(en_orden(malas, codigo))
     if ej:
         falta = mirar_ejercicio(arbol, codigo, ej)
         if falta:

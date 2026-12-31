@@ -123,10 +123,13 @@
       ultimaNota = x;
       asiste.hidden = !x;
       if (!x) return;
+      const otras = x.otras || [];
       const cambio = x.arreglo && !(op.ejercicio && op.ejercicio.manual) ? x.arreglo : null;
+      /* Después de correr, el error ya se explicó arriba: solo se repite si la nota es de otra línea. */
+      if (breve && (otras.length || !ultimoError || x.linea !== ultimoError.linea)) breve = false;
       if (breve && !cambio) { asiste.hidden = true; return; }
       asiste.dataset.tono = x.tono;
-      asiste.innerHTML = `${breve ? '' : `<p><b>${x.linea ? `Línea ${x.linea}. ` : ''}${esc(x.titulo)}.</b> ${esc([x.que, cambio ? '' : x.revisa].filter(Boolean).join(' '))}</p>`}${cambio ? `<div class="cambio"><span>${breve ? `La línea ${x.linea} quedaría así:` : 'Quedaría así:'}</span><pre>${C.pintar(cambio.linea, len)}</pre><button type="button" class="corregir">Corregir</button></div>` : ''}`;
+      asiste.innerHTML = `${breve ? '' : `<p><b>${x.linea ? `Línea ${x.linea}. ` : ''}${esc(x.titulo)}.</b> ${esc([x.que, cambio ? '' : x.revisa].filter(Boolean).join(' '))}</p>`}${cambio ? `<div class="cambio"><span>${breve ? `La línea ${x.linea} quedaría así:` : 'Quedaría así:'}</span><pre>${C.pintar(cambio.linea, len)}</pre><button type="button" class="corregir">Corregir</button></div>` : ''}${otras.length ? `<p class="otras"><b>También revisa:</b> ${otras.slice(0, 5).map((o) => `línea ${o.linea} (${esc(o.titulo)})`).join('; ')}${otras.length > 5 ? ` y ${otras.length - 5} más` : ''}.</p>` : ''}`;
       if (cambio) $('.corregir', asiste).onclick = () => { asiste.hidden = true; editor.cambiarTodo(cambio.codigo); };
     }
     async function mirar(breve) {
@@ -138,6 +141,12 @@
       /* Una línea a medio escribir no es un error: se espera un poco más. */
       const aqui = area.value.slice(0, area.selectionStart).split('\n').length;
       if (x.linea === aqui && document.activeElement === area && x.tono !== 'bien') { espera = setTimeout(() => { if (codigo === editor.valor && caja.dataset.estado !== 'corre') decirNota(x); }, 1300); return; }
+      const lejos = (x.otras || []).filter((o) => o.linea !== aqui);
+      if (x.otras && lejos.length < x.otras.length && document.activeElement === area) {
+        decirNota({ ...x, otras: lejos });
+        espera = setTimeout(() => { if (codigo === editor.valor && caja.dataset.estado !== 'corre') decirNota(x); }, 1300);
+        return;
+      }
       decirNota(x);
     }
     function vigilar() {
@@ -273,7 +282,7 @@
         codigo: editor.valor,
         pantalla: [...cuerpo.querySelectorAll('.texto')].map((x) => x.textContent).join('\n').trim(),
         error: ultimoError ? `${ultimoError.linea ? 'Línea ' + ultimoError.linea + '. ' : ''}${ultimoError.titulo}. ${ultimoError.original || ''}` : '',
-        nota: ultimaNota && ultimaNota.tono !== 'bien' ? `${ultimaNota.linea ? 'línea ' + ultimaNota.linea + ', ' : ''}${ultimaNota.titulo}` : ''
+        nota: ultimaNota && ultimaNota.tono !== 'bien' ? `${ultimaNota.linea ? 'línea ' + ultimaNota.linea + ', ' : ''}${ultimaNota.titulo}${(ultimaNota.otras || []).map((o) => `; línea ${o.linea}, ${o.titulo}`).join('')}` : ''
       })));
     });
 
@@ -557,7 +566,7 @@
       <ol><li>Abre esta página en Safari.</li><li>Toca el botón de compartir.</li><li>Elige <b>Agregar a inicio</b>.</li></ol>
       <p>Así se abre a pantalla completa. Hazlo antes de escribir mucho: la app del inicio guarda sus programas aparte de los de Safari. Para pasarlos, usa la copia de seguridad en Guardados.</p>
       <h2>El asistente</h2>
-      <p>Mientras escribes Python, revisa tu programa y avisa debajo del cuadro: la línea, qué pasa y cómo quedaría. En los ejercicios también nota si falta una parte de lo que se pide.</p>
+      <p>Mientras escribes Python, revisa tu programa y avisa debajo del cuadro: la línea, qué pasa y cómo quedaría. Si hay varias líneas con error, las nombra todas. En los ejercicios también nota si falta una parte de lo que se pide.</p>
       <p>${VISTA ? 'Con el botón <b>Preguntar al asistente</b> puedes hacerle preguntas. Ve tu programa, el error y el ejercicio, así que no hay que mandarle capturas.' : 'Hacerle preguntas y que conteste funciona solo en la copia privada de esta página que se abre dentro de claude.ai, porque ahí usa tu cuenta. Aquí funciona la revisión automática, sin cuenta y sin internet.'}</p>
       ${VISTA ? '<h2>Gráficas</h2><p>Las gráficas y herramientas como numpy corren solo en la versión de GitHub, porque se bajan de internet. Esta copia necesita conexión para abrirse.</p>' : `<h2>Sin internet</h2><p>Después de correr Python una vez con conexión, sigue funcionando sin ella. Los demás lenguajes también, si ya los usaste. Las gráficas y otras herramientas se descargan la primera vez que las pide un programa.</p>`}
       <h2>Qué corre aquí</h2>
