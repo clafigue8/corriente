@@ -7,6 +7,8 @@
   try { base = new URL('./', document.baseURI).href; } catch (e) { /* página abierta desde un archivo suelto */ }
   const R = C.RUTAS = Object.assign({
     pyodide: base + 'terceros/pyodide/',
+    ligero: base + 'terceros/pyodide/ligero/',
+    fzstd: base + 'terceros/fzstd/fzstd.mjs',
     paquetes: 'https://cdn.jsdelivr.net/pyodide/v314.0.8/full/',
     ayudante: base + 'py/ayudante.py',
     typescript: base + 'terceros/typescript/typescript.js',
@@ -44,26 +46,36 @@
   if (sw) sw.addEventListener('controllerchange', () => { servicio = sw.controller; });
 
   C.guardarParaDespues = () => {
-    if (servicio) servicio.postMessage({ tipo: 'guardar', archivos: ['pyodide.mjs', 'pyodide.asm.mjs', 'pyodide.asm.wasm', 'python_stdlib.zip', 'pyodide-lock.json'].map((f) => R.pyodide + f) });
+    if (servicio) servicio.postMessage({ tipo: 'guardar', archivos: ['pyodide.mjs', 'pyodide.asm.mjs', 'pyodide-lock.json'].map((f) => R.pyodide + f).concat(R.fzstd) });
   };
 
   /* Un trabajador que se puede apagar y volver a encender. */
   function crearPuesto(url, modulo) {
-    const puesto = { w: null, listo: null, oye: null, modo: null, ocupado: false };
+    /* encendido: ya se puede usar. A diferencia de listo, no cuenta mientras carga. */
+    const puesto = { w: null, listo: null, encendido: false, oye: null, modo: null, ocupado: false };
     puesto.encender = () => {
       if (puesto.listo) return puesto.listo;
       const intento = puesto.listo = (async () => {
+        const paquete = modulo && R.ligero && !armado ? await C.paquetePython(R.ligero) : null;
         await C.servicioListo;
+        const comienzo = performance.now();
+        if (modulo) C.ponerCarga({ fase: 'enciende' });
         const w = puesto.w = new Worker(url, modulo ? { type: 'module' } : undefined);
         await new Promise((bien, mal) => {
           w.onmessage = (e) => {
             const m = e.data;
-            if (m.tipo === 'listo') { puesto.modo = m.modo; puesto.version = m.version; bien(); }
+            if (m.tipo === 'listo') {
+              puesto.modo = m.modo;
+              puesto.version = m.version;
+              puesto.encendido = true;
+              if (modulo) { C.carga.tiempos.encendido = Math.round(performance.now() - comienzo); C.ponerCarga({ fase: 'lista' }); }
+              bien();
+            } else if (m.tipo === 'armado') armado = { modulo: m.modulo, base: m.base, extra: m.extra };
             else if (m.tipo === 'falla') mal(new Error(m.mensaje));
             else if (puesto.oye) puesto.oye(m);
           };
           w.onerror = (e) => { e.preventDefault && e.preventDefault(); mal(new Error(e.message || 'No se pudo cargar')); };
-          w.postMessage({ tipo: 'preparar', rutas: R, forzar, ayudante: C.AYUDANTE });
+          w.postMessage({ tipo: 'preparar', rutas: R, forzar, ayudante: C.AYUDANTE, paquete, armado });
         });
         w.onmessage = (e) => {
           if (puesto.w !== w) return;
@@ -71,21 +83,30 @@
         };
         w.onerror = (e) => { if (puesto.oye) puesto.oye({ tipo: 'falla', mensaje: e.message || 'El programa se detuvo' }); };
       })();
-      intento.catch(() => { if (puesto.listo === intento) puesto.apagar(); });
+      intento.catch((e) => { if (puesto.listo === intento) { puesto.apagar(); if (modulo) C.ponerCarga({ fase: 'falla', motivo: String(e && e.message || e) }); } });
       return intento;
     };
     puesto.apagar = () => {
       if (puesto.w) puesto.w.terminate();
       puesto.w = null;
       puesto.listo = null;
+      puesto.encendido = false;
       puesto.ocupado = false;
     };
     return puesto;
   }
 
+  /* Python ya descomprimido y compilado: así volver a encenderlo es rápido. */
+  let armado = null;
   const python = crearPuesto(R.trabajadorPython, true);
   const js = crearPuesto(R.trabajadorJs, false);
   C.puestos = { python, js };
+  C.pythonListo = () => python.encendido;
+  /* Lo pequeño se pide a la vez que lo grande, para no hacer fila después. */
+  if (R.ligero && base) setTimeout(() => { for (const f of [R.pyodide + 'pyodide.mjs', R.pyodide + 'pyodide.asm.mjs', R.pyodide + 'pyodide-lock.json', R.fzstd]) fetch(f).then((r) => r.arrayBuffer()).catch(() => {}); }, 0);
+  const retomar = () => { if (C.carga.fase === 'falla' && !document.hidden) C.prepararPython(); };
+  addEventListener('online', retomar);
+  document.addEventListener('visibilitychange', retomar);
   C.prepararPython = () => python.encender().then(C.guardarParaDespues, () => {});
 
   let actual = null;
@@ -93,7 +114,7 @@
   let vueltas = 0;
   let cuenta = 0;
 
-  const sinCarga = (e) => ({ ok: false, error: { titulo: 'No se pudo cargar', que: 'Falta descargar una parte de la página.', revisa: 'Revisa tu conexión a internet y vuelve a tocar Correr.', linea: null, original: String(e && e.message || e) } });
+  const sinCarga = (e) => ({ ok: false, error: { titulo: 'No se pudo cargar', que: 'Se cortó la descarga. Lo que ya bajó quedó guardado.', revisa: 'Revisa tu conexión a internet y vuelve a tocar Correr: sigue donde iba.', linea: null, original: String(e && e.message || e) } });
 
   function correrEnPuesto(puesto, m, o) {
     cuenta += 1;
@@ -138,7 +159,7 @@
 
     const lanzar = async () => {
       try {
-        if (!puesto.listo || !puesto.modo) o.alEstado(esPy ? 'Preparando Python' : 'Preparando');
+        if (!esPy && !puesto.encendido) o.alEstado('Preparando');
         puesto.oye = oir;
         await puesto.encender();
         if (!vivo) return;
@@ -160,7 +181,8 @@
       },
       detener(callado) {
         if (!vivo) return;
-        puesto.apagar();
+        /* Si Python todavía está cargando, solo se cancela el programa: la carga sigue. */
+        if (puesto.encendido || !esPy) puesto.apagar();
         if (callado) { vivo = false; clearTimeout(reloj); if (actual === mando) actual = null; o.alTerminar({ ok: false, detenido: true, callado: true }); }
         else acabar({ ok: false, detenido: true });
         puesto.encender().catch(() => {});
@@ -317,7 +339,7 @@ if(!usado){if(!A)throw new Error("Falta un componente llamado App");crear(docume
   C.revisar = async function (codigo, ejercicio, alEstado) {
     if (actual) actual.detener(true);
     try {
-      if (!python.modo || !python.listo) alEstado('Preparando Python');
+      if (!python.encendido) alEstado('Preparando Python');
       python.oye = (m) => { if (m.tipo === 'estado') alEstado(m.texto); };
       await python.encender();
     } catch (e) { return { ok: false, mensaje: 'No se pudo cargar Python. Revisa tu conexión y prueba de nuevo.' }; }

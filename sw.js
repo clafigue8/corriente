@@ -5,7 +5,7 @@ const SITIO = 'corriente-sitio';
 const TERCEROS = 'corriente-terceros-1';
 const BASE = new URL('./', self.location).href;
 const ENTRADA = BASE + '__entrada__/';
-const ARCHIVOS = ['./', 'index.html', 'css/estilo.css', 'js/ejemplos.js', 'js/lecciones.js', 'js/editor.js', 'js/motor.js', 'js/asistente.js', 'js/app.js',
+const ARCHIVOS = ['./', 'index.html', 'css/estilo.css', 'js/ejemplos.js', 'js/lecciones.js', 'js/editor.js', 'js/repaso.js', 'js/carga.js', 'js/motor.js', 'js/asistente.js', 'js/app.js',
   'js/trabajador-python.js', 'js/trabajador-js.js', 'py/ayudante.py', 'manifest.webmanifest', 'iconos/icono.svg', 'iconos/icono-180.png', 'iconos/icono-192.png', 'iconos/icono-512.png',
   'fuentes/familjen-grotesk-latin-wght-normal.woff2', 'fuentes/jetbrains-mono-latin-wght-normal.woff2', 'CREDITOS.html'];
 const respuestas = new Map();
@@ -52,7 +52,8 @@ async function leer(url) {
   return dato === undefined ? json({}, 202) : json({ dato }, 200);
 }
 
-/* Lo de terceros no cambia: primero lo guardado. */
+/* Lo de terceros no cambia: primero lo guardado. Las partes de Python las guarda la página,
+   así que aquí solo pasan de largo. */
 async function primeroGuardado(pedido) {
   const c = await caches.open(TERCEROS);
   const g = await c.match(pedido);
@@ -89,6 +90,7 @@ self.addEventListener('fetch', (e) => {
     return;
   }
   if (e.request.method !== 'GET') return;
+  if (url.href.startsWith(BASE + 'terceros/pyodide/ligero/') && url.pathname.endsWith('.bin')) return;
   if (url.href.startsWith(BASE + 'terceros/') || url.href.startsWith('https://cdn.jsdelivr.net/pyodide/')) e.respondWith(primeroGuardado(e.request));
   else if (url.href.startsWith(BASE)) e.respondWith(primeroRed(e.request));
 });

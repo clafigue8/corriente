@@ -77,7 +77,7 @@
         </div>
       </div>
       <div class="asiste" aria-live="polite" hidden></div>
-      <div class="salida"><div class="rotulo"><span>Pantalla</span><button type="button" class="borrar" hidden>Limpiar</button></div><div class="cuerpo" aria-live="polite"><p class="nada">Aquí aparece el resultado.</p></div></div>
+      <div class="salida"><div class="rotulo"><span>Pantalla</span><button type="button" class="borrar" hidden>Limpiar</button></div><div class="carga" hidden></div><div class="cuerpo" aria-live="polite"><p class="nada">Aquí aparece el resultado.</p></div></div>
     </div>`);
     let len = op.len;
     let mando = null;
@@ -132,9 +132,38 @@
       asiste.innerHTML = `${breve ? '' : `<p><b>${x.linea ? `Línea ${x.linea}. ` : ''}${esc(x.titulo)}.</b> ${esc([x.que, cambio ? '' : x.revisa].filter(Boolean).join(' '))}</p>`}${cambio ? `<div class="cambio"><span>${breve ? `La línea ${x.linea} quedaría así:` : 'Quedaría así:'}</span><pre>${C.pintar(cambio.linea, len)}</pre><button type="button" class="corregir">Corregir</button></div>` : ''}${otras.length ? `<p class="otras"><b>También revisa:</b> ${otras.slice(0, 5).map((o) => `línea ${o.linea} (${esc(o.titulo)})`).join('; ')}${otras.length > 5 ? ` y ${otras.length - 5} más` : ''}.</p>` : ''}`;
       if (cambio) $('.corregir', asiste).onclick = () => { asiste.hidden = true; editor.cambiarTodo(cambio.codigo); };
     }
+    /* ---- avance de la descarga de Python */
+    const barra = $('.carga', caja);
+    const mega = (n) => (n / 1048576).toFixed(1);
+    let vistaCarga = '';
+    let puesta = false;
+    function pintarCarga(c) {
+      if (caja.isConnected) puesta = true; else if (puesta) { soltar(); return; }
+      const activa = len === 'python' && c.fase !== 'nada' && c.fase !== 'lista' && !(c.fase === 'enciende' && c.guardado && !(caja.dataset.estado === 'corre'));
+      barra.hidden = !activa;
+      if (!activa) { vistaCarga = ''; return; }
+      const cien = Math.floor(100 * c.hecho / c.total);
+      const falla = c.fase === 'falla';
+      const clase = falla ? 'falla' : 'marcha';
+      if (vistaCarga !== clase) {
+        vistaCarga = clase;
+        barra.innerHTML = '<p></p>' + (falla ? '<button type="button" class="boton">Seguir descargando</button>' : '<progress max="100"></progress>') + '<p class="suave"></p>';
+        if (falla) $('button', barra).onclick = () => C.prepararPython();
+      }
+      const [p, q] = barra.querySelectorAll('p');
+      if (!falla) $('progress', barra).value = cien;
+      p.textContent = falla ? 'Se cortó la descarga de Python.' : c.fase === 'enciende' ? 'Encendiendo Python…' : `Descargando Python: ${cien} % (${mega(c.hecho)} de ${mega(c.total)} MB)`;
+      q.textContent = falla ? `Llevas ${cien} %, y eso quedó guardado. Revisa tu conexión.` : c.fase === 'lenta' ? 'Tu conexión va lenta. Sigo intentando, y lo que ya bajó no se pierde.' : c.guardado ? '' : 'Solo pasa la primera vez. Mientras tanto puedes escribir.';
+    }
+    const soltar = C.alCargar((c) => pintarCarga(c));
+
     async function mirar(breve) {
       if (len !== 'python') return;
       const codigo = editor.valor;
+      if (!C.pythonListo()) {
+        const r = C.repasar(codigo);
+        if (r && !breve && caja.dataset.estado !== 'corre') decirNota(r);
+      }
       const x = await C.mirar(codigo, paraMirar);
       if (!caja.isConnected || codigo !== editor.valor || caja.dataset.estado === 'corre') return;
       if (breve || !x) { decirNota(x && x.tono === 'mal' ? x : null, true); return; }
@@ -215,6 +244,8 @@
       let mal = false;
       const mio = {};
       caja.turno = mio;
+      /* Mientras Python carga, los descuidos comunes ya se pueden señalar. */
+      if (len === 'python' && !C.pythonListo()) { decirNota(C.repasar(codigo)); pintarCarga(C.carga); }
       const si = (f) => (...x) => { if (caja.turno === mio) f(...x); };
       mando = C.correr(len, codigo, {
         alEstado: si(estado),
@@ -238,7 +269,9 @@
           parar(false);
           if (len !== 'html' && len !== 'react') mando = null;
           if (r.detenido) { caja.dataset.estado = 'quieto'; if (!r.callado) cuerpo.append(nodo('<p class="suave">Detenido.</p>')); return; }
+          if (len === 'python') pintarCarga(C.carga);
           if (r.ok) {
+            decirNota(null);
             if (!mal) caja.dataset.estado = 'bien';
             if (!hubo) cuerpo.append(nodo(`<p class="suave">El programa corrió bien, pero no mostró nada.${len === 'python' ? ' Para ver algo se usa print( ).' : ''}</p>`));
           } else {
@@ -290,7 +323,7 @@
       caja, editor, correr, charla,
       fallo(e) { ultimoError = e || null; },
       detener() { if (mando) { mando.detener(true); mando = null; } },
-      cambiarLenguaje(l) { api.detener(); clearTimeout(espera); decirNota(null); len = l; teclas(); },
+      cambiarLenguaje(l) { api.detener(); clearTimeout(espera); decirNota(null); len = l; teclas(); pintarCarga(C.carga); if (l === 'python') C.prepararPython(); },
       mostrar(html) { if (mando) mando.detener(true); limpiar(); cuerpo.innerHTML = html; $('.borrar', caja).hidden = false; parar(false); },
       estado(e) { caja.dataset.estado = e; },
       cerrar() { api.detener(); clearTimeout(espera); if (charla.firstChild) charla.firstChild.cerrar(); if (vv) { vv.removeEventListener('resize', acomodar); vv.removeEventListener('scroll', acomodar); } document.body.classList.remove('escribiendo'); }
@@ -608,5 +641,21 @@
 
   /* Python se va preparando desde que se abre la página, para que el primer Correr no tarde. */
   if (abierto.len === 'python') setTimeout(() => C.prepararPython(), 300);
+  /* Solo para pruebas: ?medir enseña cuánto bajó y cuánto tardó. */
+  if (new URLSearchParams(location.search).has('medir')) {
+    const p = nodo('<pre id="medidas" style="margin:16px;white-space:pre-wrap;font:13px/1.5 monospace"></pre>');
+    principal.after(p);
+    const peso = (t) => performance.getEntriesByType('resource').filter((x) => x.name.includes(t)).map((x) => x.encodedBodySize || x.transferSize).pop();
+    let antes = '';
+    C.alCargar((c) => { p.textContent = `fase ${c.fase}\nbajó de la red ${c.deRed} de ${c.total}\ndescarga ${c.tiempos.descarga} ms\nencendido ${c.tiempos.encendido} ms\nmodo ${C.puestos.python.modo}\n${antes}`; });
+    if (new URLSearchParams(location.search).get('medir') === 'antes') {
+      (async () => {
+        const t = performance.now();
+        await Promise.all(['pyodide.asm.wasm', 'python_stdlib.zip', 'pyodide.asm.mjs'].map(async (f) => { await (await fetch(C.RUTAS.pyodide + f + '?antes', { cache: 'no-store' })).arrayBuffer(); }));
+        antes = `forma anterior: ${Math.round(performance.now() - t)} ms, wasm ${peso('asm.wasm?antes')}, zip ${peso('stdlib.zip?antes')}, mjs ${peso('asm.mjs?antes')}`;
+        C.ponerCarga({});
+      })().catch((e) => { antes = String(e); C.ponerCarga({}); });
+    }
+  }
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 })(window.Corriente = window.Corriente || {});

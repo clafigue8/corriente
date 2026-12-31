@@ -160,6 +160,16 @@ select.boton { appearance: none; -webkit-appearance: none; padding-right: 34px; 
 .salida img { display: block; width: 100%; max-width: 640px; height: auto; border-radius: 10px; background: #fff; margin-top: 10px; }
 .salida iframe { width: 100%; height: 420px; border: 1px solid var(--linea); border-radius: 10px; background: #fff; margin-top: 8px; color-scheme: light; }
 .nada { color: var(--suave); }
+.carga { display: grid; gap: 6px; padding: 4px 0 10px; }
+.carga[hidden] { display: none; }
+.carga p { margin: 0; font-variant-numeric: tabular-nums; }
+.carga p:empty { display: none; }
+.carga .suave { font-size: 15px; }
+.carga .boton { justify-self: start; }
+.carga progress { appearance: none; -webkit-appearance: none; width: 100%; height: 10px; border: 0; border-radius: 5px; background: var(--linea); overflow: hidden; }
+.carga progress::-webkit-progress-bar { background: var(--linea); }
+.carga progress::-webkit-progress-value { background: var(--coral); }
+.carga progress::-moz-progress-bar { background: var(--coral); }
 
 .pregunta { display: flex; gap: 8px; margin-top: 8px; background: var(--campo); border-radius: 14px; padding: 10px; flex-wrap: wrap; }
 .pregunta label { width: 100%; font-size: 15px; font-weight: 600; }
