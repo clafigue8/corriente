@@ -26,7 +26,7 @@
     let llevo = 0;
     try {
       const r = await fetch(url, { signal: corte.signal });
-      if (!r.ok) throw new Error('Respuesta ' + r.status);
+      if (!r.ok) throw Object.assign(new Error('Respuesta ' + r.status), { noEsta: r.status === 403 || r.status === 404 });
       vivo();
       const datos = new Uint8Array(largo);
       if (r.body && r.body.getReader) {
@@ -92,7 +92,7 @@
             if (despensa) despensa.put(direccion(i), new Response(partes[i].slice(), { headers: { 'content-type': 'application/octet-stream' } })).catch(() => {});
             break;
           } catch (e) {
-            if (vez >= INTENTOS) { mal = mal || e; return; }
+            if (e.noEsta || vez >= (C.SIN_SERVICIO && !carga.deRed ? 2 : INTENTOS)) { mal = mal || e; return; }
             await dormir(Math.min(800 * vez, 4000));
             if (mal) return;
           }
@@ -100,6 +100,8 @@
       }
     };
     try { await Promise.all([1, 2, 3, 4].map(trabajar)); } finally { clearInterval(vigia); }
+    /* Si aquí no se pueden pedir las partes, Python se baja completo, sin avance. */
+    if (mal && (mal.noEsta || (C.SIN_SERVICIO && !carga.deRed && navigator.onLine !== false))) { poner({ fase: 'enciende', guardado: false }); return null; }
     if (mal) throw mal;
     carga.tiempos.descarga = Math.round(performance.now() - inicio);
     const junto = new Uint8Array(LIGERO.total);
