@@ -90,6 +90,7 @@ self.addEventListener('fetch', (e) => {
     return;
   }
   if (e.request.method !== 'GET') return;
+  if (url.search === '?antes') return; /* medida de prueba, directo de la red */
   if (url.href.startsWith(BASE + 'terceros/pyodide/ligero/') && url.pathname.endsWith('.bin')) return;
   if (url.href.startsWith(BASE + 'terceros/') || url.href.startsWith('https://cdn.jsdelivr.net/pyodide/')) e.respondWith(primeroGuardado(e.request));
   else if (url.href.startsWith(BASE)) e.respondWith(primeroRed(e.request));
