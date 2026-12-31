@@ -6,7 +6,7 @@
   const esc = C.escapar;
   const principal = $('#principal');
   const TACTIL = matchMedia('(pointer: coarse)').matches;
-  const VISTA = !!window.claude; /* vista previa dentro de otra página: no puede descargar archivos */
+  const VISTA = !!window.claude || !!C.SIN_SERVICIO; /* vista previa dentro de otra página: no puede descargar archivos */
 
   const nodo = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
   /* **negrita** y `código` dentro de los textos de las lecciones */
@@ -482,7 +482,7 @@
   /* --------------------------------------------------------- ejemplos */
   function verEjemplos() {
     const hoja = nodo(`<section class="hoja lectura"><h1>Ejemplos</h1><p>Toca uno para abrirlo en Practicar. Puedes cambiarle lo que quieras.</p>
-      ${Object.entries(C.LENGUAJES).map(([k, v]) => `<div><h2>${v.nombre}</h2><p class="suave">${esc(v.para)}</p><ul class="lista" style="margin-top:10px">${C.EJEMPLOS.map((e, i) => e.len === k ? `<li><button type="button" class="renglon" data-i="${i}"><span class="crece"><b>${esc(e.titulo)}</b><small>${esc(e.nota)}</small></span><span aria-hidden="true">→</span></button></li>` : '').join('')}</ul></div>`).join('')}</section>`);
+      ${Object.entries(C.LENGUAJES).map(([k, v]) => `<div><h2>${v.nombre}</h2><p class="suave">${esc(v.para)}</p><ul class="lista" style="margin-top:10px">${C.EJEMPLOS.map((e, i) => e.len === k && !(C.RUTAS.sinPaquetes && /import (numpy|matplotlib)/.test(e.codigo)) ? `<li><button type="button" class="renglon" data-i="${i}"><span class="crece"><b>${esc(e.titulo)}</b><small>${esc(e.nota)}</small></span><span aria-hidden="true">→</span></button></li>` : '').join('')}</ul></div>`).join('')}</section>`);
     hoja.onclick = (e) => {
       const b = e.target.closest('[data-i]');
       if (!b) return;
@@ -559,8 +559,7 @@
       <h2>El asistente</h2>
       <p>Mientras escribes Python, revisa tu programa y avisa debajo del cuadro: la línea, qué pasa y cómo quedaría. En los ejercicios también nota si falta una parte de lo que se pide.</p>
       <p>${VISTA ? 'Con el botón <b>Preguntar al asistente</b> puedes hacerle preguntas. Ve tu programa, el error y el ejercicio, así que no hay que mandarle capturas.' : 'Hacerle preguntas y que conteste funciona solo en la copia privada de esta página que se abre dentro de claude.ai, porque ahí usa tu cuenta. Aquí funciona la revisión automática, sin cuenta y sin internet.'}</p>
-      <h2>Sin internet</h2>
-      <p>Después de correr Python una vez con conexión, sigue funcionando sin ella. Los demás lenguajes también, si ya los usaste. Las gráficas y otras herramientas se descargan la primera vez que las pide un programa.</p>
+      ${VISTA ? '<h2>Gráficas</h2><p>Las gráficas y herramientas como numpy corren solo en la versión de GitHub, porque se bajan de internet. Esta copia necesita conexión para abrirse.</p>' : `<h2>Sin internet</h2><p>Después de correr Python una vez con conexión, sigue funcionando sin ella. Los demás lenguajes también, si ya los usaste. Las gráficas y otras herramientas se descargan la primera vez que las pide un programa.</p>`}
       <h2>Qué corre aquí</h2>
       <ul>${Object.values(C.LENGUAJES).map((v) => `<li><b>${v.nombre}.</b> ${esc(v.para)}</li>`).join('')}</ul>
       <p>Todo corre dentro de tu aparato. Lo que escribes no se envía a ningún lado${VISTA ? ', salvo cuando le preguntas al asistente: ahí se envía tu programa para poder contestarte' : ''}.</p>

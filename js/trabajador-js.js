@@ -1,6 +1,5 @@
 /* JavaScript y TypeScript de Corriente. (c) 2026 Claudia Isabel Figueroa. Todos los derechos reservados. */
 let rutas = null;
-let ts = null;
 let modo = 'repetir';
 let libs = null;
 const decir = (tipo, datos) => self.postMessage(Object.assign({ tipo }, datos));
@@ -78,10 +77,9 @@ function explicar(e) {
 }
 
 async function cargarTS() {
-  if (ts) return;
+  if (libs) return;
   decir('estado', { texto: 'Preparando TypeScript (solo la primera vez)' });
-  importScripts(rutas.typescript);
-  ts = self.ts;
+  if (!self.ts) importScripts(rutas.typescript); // crea la variable global ts
   libs = await (await fetch(rutas.tsBibliotecas)).json();
   try { ts.setLocalizedDiagnosticMessages(await (await fetch(rutas.tsMensajes)).json()); } catch (e) { /* quedan en inglés */ }
   libs['consola.d.ts'] = 'interface Console { log(...x: any[]): void; error(...x: any[]): void; warn(...x: any[]): void; info(...x: any[]): void; table(x: any): void; clear(): void }\ndeclare var console: Console;\ndeclare function prompt(aviso?: string, inicial?: string): string | null;\ndeclare function alert(x?: any): void;\ndeclare function setTimeout(f: (...x: any[]) => void, ms?: number, ...x: any[]): number;\ndeclare function setInterval(f: (...x: any[]) => void, ms?: number, ...x: any[]): number;\ndeclare function clearTimeout(id?: number): void;\ndeclare function clearInterval(id?: number): void;\n';

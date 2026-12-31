@@ -70,6 +70,10 @@ async function preparar(m) {
 
 async function paquetes(codigo) {
   if (!/^\s*(import|from)\s/m.test(codigo)) return null;
+  if (rutas.sinPaquetes) {
+    const p = codigo.match(/^\s*(?:import|from)\s+(numpy|matplotlib|pandas|sympy|scipy|networkx|PIL|sklearn)\b/m);
+    return p ? 'sin:' + p[1] : null;
+  }
   let avisado = false;
   try {
     await py.loadPackagesFromImports(codigo, {
@@ -92,6 +96,10 @@ let respuesta = null;
 async function correr(m) {
   const fallo = await paquetes(m.codigo);
   decir('empieza', {});
+  if (fallo && fallo.startsWith('sin:')) {
+    decir('termina', { ok: false, error: { titulo: fallo.slice(4) + ' no está en esta copia', que: 'Las gráficas y las herramientas de cálculo se bajan de internet, y esta copia privada no puede hacerlo.', revisa: 'Este programa sí corre en la versión de GitHub.', linea: null, original: '' } });
+    return;
+  }
   if (fallo) {
     decir('termina', { ok: false, error: { titulo: 'No se pudo descargar una herramienta', que: 'Este programa usa un módulo que se baja de internet la primera vez.', revisa: 'Revisa tu conexión y corre de nuevo. Después queda guardado.', linea: null, original: fallo.split('\n')[0] } });
     return;
